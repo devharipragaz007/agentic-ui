@@ -8,17 +8,19 @@ Dec 2, 2026 · @Hari
 
 ### Goals (from your requirements)
 
-| #   | Goal                                                | What it means in practice                                                                                                  |
-| --- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| G1  | Connect to any existing orchestrator                | LangChain/LangGraph first, then CrewAI, Mastra or any HTTP agent, with no rewrite of the agent                             |
-| G2  | Build visual components dynamically and agentically | The agent chooses the components (cards, lists, forms, buttons) at runtime, as A2UI                                        |
-| G3  | Build them deterministically                        | Only components from a fixed catalog render; invalid output never breaks the screen; the same data always looks the same   |
-| G4  | End users only interact with the UI                 | No JSON, traces or technical errors in end-user mode. Users get details by prompting further                               |
-| G5  | Developers can connect and see results visually     | A developer adds an orchestrator connection and immediately sees its results rendered, with an optional developer panel    |
-| G6  | Embeddable in any existing application              | Other apps can host it with a small embed snippet, regardless of their framework                                           |
-| G7  | Publishable                                         | Deployable as a container and static site, versioned, with a README                                                        |
-| G8  | Reusable across agents                              | One app serves many agents. A supplier agent is one example use, not the target                                            |
-| G9  | Built by a coding agent, safely                     | Jira-style tickets; every ticket verifies the previous one, then commits, pushes, opens a PR, and keeps 100% test coverage |
+| #   | Goal                                                | What it means in practice                                                                                                                                                              |
+| --- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | Connect to any existing orchestrator                | LangChain/LangGraph first, then CrewAI, Mastra or any HTTP agent, with no rewrite of the agent                                                                                         |
+| G2  | Build visual components dynamically and agentically | The agent chooses the components (cards, lists, forms, buttons) at runtime, as A2UI                                                                                                    |
+| G3  | Build them deterministically                        | Only components from a fixed catalog render; invalid output never breaks the screen; the same data always looks the same                                                               |
+| G4  | End users only interact with the UI                 | No JSON, traces or technical errors in end-user mode. Users get details by prompting further                                                                                           |
+| G5  | Developers can connect and see results visually     | A developer adds an orchestrator connection and immediately sees its results rendered, with an optional developer panel                                                                |
+| G6  | Embeddable in any existing application              | Other apps can host it with a small embed snippet, regardless of their framework                                                                                                       |
+| G7  | Publishable                                         | Deployable as a container and static site, versioned, with a README                                                                                                                    |
+| G8  | Reusable across agents                              | One app serves many agents. A supplier agent is one example use, not the target                                                                                                        |
+| G9  | Built by a coding agent, safely                     | Jira-style tickets; every ticket verifies the previous one, then commits, pushes, opens a PR, and keeps 100% test coverage                                                             |
+| G10 | Drill-down detail views                             | Click a PO number in a list to open the PO in an enlarged view, then a product, then its supplier, at any depth, with breadcrumb and Back. Each level is fetched from the orchestrator |
+| G11 | Human-in-the-loop                                   | The agent can pause for an approval, an input or a choice; the user answers in the UI (in chat or inside a detail view) and the agent continues                                        |
 
 ### Outcomes when the project is done
 
@@ -31,7 +33,7 @@ Dec 2, 2026 · @Hari
 
 ## Scope and decisions
 
-**In scope:** the React app, AG-UI connection, A2UI rendering, user actions back to the agent, deterministic guardrails and fallback, a bridge for LangGraph and plain HTTP agents, end-user and developer modes, embedding by snippet, an example agent, end-to-end tests, Docker deployment.
+**In scope:** the React app, AG-UI connection, A2UI rendering, user actions back to the agent, drill-down detail views, human-in-the-loop, deterministic guardrails and fallback, a bridge for LangGraph and plain HTTP agents, end-user and developer modes, embedding by snippet, an example agent, end-to-end tests, Docker deployment.
 
 **Out of scope for v1:** an npm library or SDK, user accounts and login inside this app, chat history saved on a server, an LLM choosing UI for raw data, mobile apps.
 
@@ -147,26 +149,28 @@ These are the pitfalls we discussed earlier, applied to this architecture. Each 
 
 ## Backlog overview
 
-There are 16 tickets in 5 epics, done in order. Size is relative effort for one PR (S = up to a day, M = 1–2 days, L = 2–3 days).
+There are 18 tickets in 5 epics. Work them in the Order column; IDs are Jira keys, so AUI-17 and AUI-18 were added later but run earlier. Size is relative effort for one PR (S = up to a day, M = 1–2 days, L = 2–3 days).
 
-| ID     | Title                                            | Epic          | Depends on    | Size |
-| ------ | ------------------------------------------------ | ------------- | ------------- | ---- |
-| AUI-1  | Repo scaffold and CLAUDE.md                      | Setup         | —             | S    |
-| AUI-2  | CI pipeline and quality gates                    | Setup         | AUI-1         | S    |
-| AUI-3  | Spike: A2UI over AG-UI, fixtures and ADR         | Setup         | AUI-2         | S    |
-| AUI-4  | Connection manager                               | Connect       | AUI-3         | M    |
-| AUI-5  | Run an agent and stream the reply                | Connect       | AUI-4         | M    |
-| AUI-6  | Render A2UI surfaces                             | Render        | AUI-5         | L    |
-| AUI-7  | User actions back to the agent                   | Render        | AUI-6         | M    |
-| AUI-8  | Deterministic guardrails                         | Render        | AUI-7         | M    |
-| AUI-9  | Rule-based fallback for plain data               | Render        | AUI-8         | M    |
-| AUI-10 | Bridge server                                    | Orchestrators | AUI-3         | M    |
-| AUI-11 | LangGraph/LangChain adapter with A2UI middleware | Orchestrators | AUI-10        | M    |
-| AUI-12 | Generic HTTP agent adapter                       | Orchestrators | AUI-11        | M    |
-| AUI-13 | End-user mode and developer mode                 | Experience    | AUI-9, AUI-12 | M    |
-| AUI-14 | Embed snippet and theming                        | Experience    | AUI-13        | M    |
-| AUI-15 | Example agent and end-to-end tests               | Ship          | AUI-14        | M    |
-| AUI-16 | Docker, deployment and v1.0 release              | Ship          | AUI-15        | S    |
+| Order | ID     | Title                                            | Epic          | Depends on     | Size |
+| ----- | ------ | ------------------------------------------------ | ------------- | -------------- | ---- |
+| 1     | AUI-1  | Repo scaffold and CLAUDE.md                      | Setup         | —              | S    |
+| 2     | AUI-2  | CI pipeline and quality gates                    | Setup         | AUI-1          | S    |
+| 3     | AUI-3  | Spike: A2UI over AG-UI, fixtures and ADR         | Setup         | AUI-2          | S    |
+| 4     | AUI-4  | Connection manager                               | Connect       | AUI-3          | M    |
+| 5     | AUI-5  | Run an agent and stream the reply                | Connect       | AUI-4          | M    |
+| 6     | AUI-6  | Render A2UI surfaces                             | Render        | AUI-5          | L    |
+| 7     | AUI-7  | User actions back to the agent                   | Render        | AUI-6          | M    |
+| 8     | AUI-8  | Deterministic guardrails                         | Render        | AUI-7          | M    |
+| 9     | AUI-9  | Rule-based fallback for plain data               | Render        | AUI-8          | M    |
+| 10    | AUI-17 | Drill-down detail views                          | Render        | AUI-9          | L    |
+| 11    | AUI-10 | Bridge server                                    | Orchestrators | AUI-3          | M    |
+| 12    | AUI-11 | LangGraph/LangChain adapter with A2UI middleware | Orchestrators | AUI-10         | M    |
+| 13    | AUI-12 | Generic HTTP agent adapter                       | Orchestrators | AUI-11         | M    |
+| 14    | AUI-18 | Human-in-the-loop (HITL)                         | Render        | AUI-17, AUI-11 | M    |
+| 15    | AUI-13 | End-user mode and developer mode                 | Experience    | AUI-12, AUI-18 | M    |
+| 16    | AUI-14 | Embed snippet and theming                        | Experience    | AUI-13         | M    |
+| 17    | AUI-15 | Example agent and end-to-end tests               | Ship          | AUI-14         | M    |
+| 18    | AUI-16 | Docker, deployment and v1.0 release              | Ship          | AUI-15         | S    |
 
 AUI-10 to AUI-12 depend only on AUI-3, so they can run in parallel with AUI-4 to AUI-9 if you want two streams of work.
 
@@ -563,13 +567,13 @@ AUI-10 to AUI-12 depend only on AUI-3, so they can run in parallel with AUI-4 to
 
 ### AUI-13 — End-user mode and developer mode
 
-**Type:** Story · **Epic:** Experience · **Priority:** Highest · **Size:** M · **Depends on:** AUI-9, AUI-12
+**Type:** Story · **Epic:** Experience · **Priority:** Highest · **Size:** M · **Depends on:** AUI-12, AUI-18
 
 **User story:** As an end user, I only want to interact with the UI and get results. As a developer, I want to connect orchestrators and see what's happening when I need to.
 
 **Goal:** two modes. **End-user mode** (default) shows only the prompt and the rendered UI. **Developer mode** adds the Connections screen and a panel with raw AG-UI events, A2UI messages and guardrail rejections.
 
-**Verify first:** AUI-9 and AUI-12 acceptance criteria pass. All three agent paths work: direct AG-UI, LangGraph through the bridge, and HTTP through the bridge.
+**Verify first:** AUI-12 and AUI-18 acceptance criteria pass. All three agent paths work: direct AG-UI, LangGraph through the bridge, and HTTP through the bridge.
 
 **Tasks**
 
@@ -699,3 +703,49 @@ AUI-10 to AUI-12 depend only on AUI-3, so they can run in parallel with AUI-4 to
 **Tests:** CI builds both images on every PR; a smoke test starts the compose stack and hits `/healthz` on both.
 
 **Git:** branch `chore/AUI-16-release` · commit `chore: add Docker, compose and release workflow (AUI-16)` · PR title `AUI-16: Docker, deployment and v1.0 release`.
+
+### AUI-17 — Drill-down detail views
+
+**Type:** Story · **Epic:** Render · **Priority:** Highest · **Size:** L · **Depends on:** AUI-9 · **Order:** 10
+
+**User story:** As an end user, I want to open a record from a list and keep drilling into related records, so I can go from a purchase order to a product to its supplier without leaving the UI.
+
+**Goal:** clicking an identifier in a list opens that record in an enlarged view. From there the user can open a related record at any depth. Each level shows a breadcrumb and Back. Each level is fetched from the orchestrator.
+
+**Verify first:** AUI-9 acceptance criteria pass.
+
+**Out of scope:** choosing the layout with an LLM. The agent, or the AUI-9 fallback, still decides the components. This ticket adds navigation between those views.
+
+**Acceptance criteria**
+
+1. Given a list that includes a purchase-order identifier, when the user activates it, then the purchase order opens in an enlarged view fetched from the orchestrator.
+2. Given that purchase-order view, when the user opens a product and then that product's supplier, then each level is a new view fetched from the orchestrator.
+3. Given a stack of views, when the user uses the breadcrumb or Back, then they return to the earlier level.
+4. Given an orchestrator error while opening a level, then that level shows a plain message and the levels underneath stay usable.
+
+**Tests:** component tests for open, breadcrumb, Back, and a failed fetch. Depth is covered with three levels (purchase order, product, supplier).
+
+**Git:** branch `feat/AUI-17-drill-down` · commit `feat(web): add drill-down detail views (AUI-17)` · PR title `AUI-17: Drill-down detail views`.
+
+### AUI-18 — Human-in-the-loop (HITL)
+
+**Type:** Story · **Epic:** Render · **Priority:** Highest · **Size:** M · **Depends on:** AUI-17, AUI-11 · **Order:** 14
+
+**User story:** As an end user, I want to answer the agent when it needs an approval, an input, or a choice, so the task continues from the same UI.
+
+**Goal:** the agent can pause for an approval, an input, or a choice. The user answers in the UI, either in chat or inside a detail view, and the agent continues.
+
+**Verify first:** AUI-17 and AUI-11 acceptance criteria pass.
+
+**Out of scope:** accounts and login. The answer is a normal user action back to the agent (AUI-7), carrying whatever the agent asked for.
+
+**Acceptance criteria**
+
+1. Given an agent run that pauses for approval, when the user approves or rejects in the UI, then that answer is sent to the agent and the run continues.
+2. Given a pause for free-text input, when the user submits the input, then the agent receives it and continues.
+3. Given a pause for a choice, when the user picks one option, then the agent receives that choice and continues.
+4. Given a pause that arrives while a detail view is open, when the user answers inside that view, then the answer is sent the same way as an answer typed in chat.
+
+**Tests:** one test for approval, one for input, one for a choice, and one for an answer submitted from a detail view. Use a scripted agent, not a live model.
+
+**Git:** branch `feat/AUI-18-hitl` · commit `feat(web): pause for human input and continue (AUI-18)` · PR title `AUI-18: Human-in-the-loop`.

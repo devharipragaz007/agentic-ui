@@ -32,6 +32,14 @@ agentic-ui/
 - No secrets in code. Config comes from `.env`, with `.env.example` updated.
 - The README or docs are updated if behavior or config changed.
 
+## Backlog order
+
+Work one ticket per session, in this order. IDs are not numeric order: AUI-17 and AUI-18 were added later and run earlier.
+
+`AUI-1` → `AUI-2` → `AUI-3` → `AUI-4` → `AUI-5` → `AUI-6` → `AUI-7` → `AUI-8` → `AUI-9` → `AUI-17` → `AUI-10` → `AUI-11` → `AUI-12` → `AUI-18` → `AUI-13` → `AUI-14` → `AUI-15` → `AUI-16`
+
+Goals, pitfalls, and ticket text live in `Agentic UI Widget — Build Tickets.md`.
+
 ## Commands
 
 ```bash

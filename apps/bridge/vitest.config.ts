@@ -4,11 +4,8 @@ export default defineConfig({
   test: {
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: [
-        // Runtime entrypoint; exercised via manual dev smoke, not unit tests (AUI-1).
-        'src/index.ts',
-      ],
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.test.ts'],
       thresholds: {
         lines: 100,
         branches: 100,
