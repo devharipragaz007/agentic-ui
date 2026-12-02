@@ -1,5 +1,7 @@
 # Agentic UI
 
+[![CI](https://github.com/devharipragaz007/agentic-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/devharipragaz007/agentic-ui/actions/workflows/ci.yml)
+
 React app (**AG-UI** + **A2UI**) that connects to agent orchestrators and renders agent output as interactive UI.
 
 ## Requirements
