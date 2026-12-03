@@ -8,9 +8,9 @@
   },
   "scripts": {
     "dev": "pnpm --filter @agentic-ui/shared build && pnpm --parallel --filter @agentic-ui/web --filter @agentic-ui/bridge run dev",
-    "lint": "pnpm -r run lint",
-    "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm -r run test",
+    "lint": "pnpm --filter @agentic-ui/shared build && pnpm -r run lint",
+    "typecheck": "pnpm --filter @agentic-ui/shared build && pnpm -r run typecheck",
+    "test": "pnpm --filter @agentic-ui/shared build && pnpm -r run test",
     "build": "pnpm -r run build",
     "prepare": "husky"
   },
