@@ -149,6 +149,8 @@ await agent.runAgent({
 
 `@ag-ui/a2ui-middleware` 0.0.16 reads `forwardedProps.a2uiAction.userAction` and appends a user message whose content is `A2UI user action:\n` plus `JSON.stringify(userAction)`. The client must not also insert that message, or the model sees it twice. The constant `log_a2ui_event` still exists in 0.0.16, but the published prompt tells the model to read the user message. Older middleware commits injected a synthetic `log_a2ui_event` tool pair instead. Do not build AUI-7 on that older path.
 
+AUI-7 also sends `forwardedProps.a2uiAction.idempotencyKey`, a UUID created when the user commits the action. A network retry of that action sends the same key. A later click creates a new one. The key stays beside `userAction`, so the middleware still appends only the action JSON. AUI-10 reads that key and drops a duplicate. The conversation shows a separate short user line (for example "Submitted: Request form"); that line is not the middleware's action JSON.
+
 A direct agent with no middleware never sees the action unless it reads `forwardedProps` itself. Bridge agents get the middleware in AUI-11. AUI-10 must forward `forwardedProps` unchanged.
 
 ## Fixtures

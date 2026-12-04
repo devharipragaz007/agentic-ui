@@ -2,6 +2,7 @@ import { ConnectionSchema, type Connection } from '@agentic-ui/shared'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { createActionRequest, type ActionRequest } from '../a2ui/actionPayload'
 import {
   AGENT_CONNECTION_LOST,
   AGENT_RUN_ERROR,
@@ -26,7 +27,7 @@ type Subscriber = Record<string, (params: never) => void>
 const control = vi.hoisted(() => {
   const state: {
     agents: MockAgent[]
-    run: (agent: MockAgent, subscriber?: Subscriber) => Promise<void>
+    run: (agent: MockAgent, subscriber?: Subscriber, parameters?: unknown) => Promise<void>
   } = {
     agents: [],
     run: () => Promise.resolve(),
@@ -60,12 +61,44 @@ vi.mock('@ag-ui/client', () => {
     abortRun() {
       this.abort()
     }
-    runAgent(_parameters: unknown, subscriber?: Subscriber) {
-      return control.run(this, subscriber)
+    runAgent(parameters: unknown, subscriber?: Subscriber) {
+      return control.run(this, subscriber, parameters)
     }
   }
   return { HttpAgent, EventType: { RUN_STARTED: 'RUN_STARTED' } }
 })
+
+function actionRequest(): ActionRequest {
+  return createActionRequest(
+    {
+      name: 'submit',
+      surfaceId: 'request-form',
+      sourceComponentId: 'submit',
+      timestamp: '2026-12-04T12:00:00Z',
+      context: { name: 'Ada' },
+    },
+    '11111111-1111-4111-8111-111111111111',
+  )
+}
+
+function idempotencyKeyOf(parameters: unknown): string {
+  if (typeof parameters !== 'object' || parameters === null) {
+    throw new Error('Missing run parameters')
+  }
+  const forwarded: unknown = Reflect.get(parameters, 'forwardedProps')
+  if (typeof forwarded !== 'object' || forwarded === null) {
+    throw new Error('Missing forwardedProps')
+  }
+  const envelope: unknown = Reflect.get(forwarded, 'a2uiAction')
+  if (typeof envelope !== 'object' || envelope === null) {
+    throw new Error('Missing a2uiAction')
+  }
+  const key: unknown = Reflect.get(envelope, 'idempotencyKey')
+  if (typeof key !== 'string') {
+    throw new Error('Missing idempotency key')
+  }
+  return key
+}
 
 function connection(overrides: Partial<Connection> = {}): Connection {
   return ConnectionSchema.parse({
@@ -629,6 +662,106 @@ describe('useAgentRun', () => {
     expect(result.current.messages.filter((message) => message.surfaceId !== undefined)).toEqual([
       expect.objectContaining({ surfaceId: 'next-card' }),
     ])
+  })
+
+  it('sends an action on the same thread and reuses its idempotency key on retry', async () => {
+    const keys: string[] = []
+    const sleep = vi.fn<RetrySleep>(() => Promise.resolve())
+    control.run = (_agent, subscriber, parameters) => {
+      keys.push(idempotencyKeyOf(parameters))
+      if (keys.length === 1) {
+        return Promise.reject(new TypeError('Failed to fetch'))
+      }
+      emit(subscriber, 'onTextMessageContentEvent', {
+        type: 'TEXT_MESSAGE_CONTENT',
+        messageId: 'msg-1',
+        delta: 'Saved',
+      })
+      return Promise.resolve()
+    }
+    const { result } = renderAgent({ sleep })
+    const request = actionRequest()
+    await act(async () => {
+      await result.current.sendAction(request, 'Submitted: Request form')
+    })
+    expect(keys).toEqual([request.idempotencyKey, request.idempotencyKey])
+    expect(result.current.threadId).toBe(control.agents[0]?.threadId)
+    expect(control.agents[1]?.threadId).toBe(control.agents[0]?.threadId)
+    expect(control.agents[1]?.messages.map((message) => message.content)).toEqual([
+      'Submitted: Request form',
+    ])
+    expect(result.current.messages.filter((message) => message.role === 'user')).toHaveLength(1)
+    expect(result.current.messages.map((message) => message.content)).toContain('Saved')
+    expect(JSON.stringify(control.agents[1]?.messages)).not.toContain('A2UI user action')
+  })
+
+  it('retries a failed action with the same key and does not repeat the user line', async () => {
+    let calls = 0
+    const keys: string[] = []
+    const sleep = vi.fn<RetrySleep>(() => Promise.resolve())
+    control.run = (_agent, subscriber, parameters) => {
+      calls += 1
+      keys.push(idempotencyKeyOf(parameters))
+      if (calls < 5) {
+        return Promise.reject(new TypeError('Failed to fetch'))
+      }
+      emit(subscriber, 'onTextMessageContentEvent', {
+        type: 'TEXT_MESSAGE_CONTENT',
+        messageId: 'msg-1',
+        delta: 'Back',
+      })
+      return Promise.resolve()
+    }
+    const { result } = renderAgent({ sleep })
+    const request = actionRequest()
+    await act(async () => {
+      await result.current.sendAction(request, 'Submitted: Request form')
+    })
+    expect(result.current.errorMessage).toBe(AGENT_CONNECTION_LOST)
+    act(() => {
+      result.current.retry()
+    })
+    await waitFor(() => {
+      expect(result.current.status).toBe('idle')
+    })
+    expect(keys.every((key) => key === request.idempotencyKey)).toBe(true)
+    expect(result.current.messages.filter((message) => message.role === 'user')).toHaveLength(1)
+    expect(result.current.messages.map((message) => message.content)).toContain('Back')
+  })
+
+  it('does not send an action while a run is already in progress', async () => {
+    let resolveRun: () => void = () => undefined
+    control.run = () =>
+      new Promise((resolve) => {
+        resolveRun = () => {
+          resolve()
+        }
+      })
+    const { result } = renderAgent()
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = result.current.send('hello')
+    })
+    await waitFor(() => {
+      expect(result.current.status).toBe('running')
+    })
+    await act(async () => {
+      await result.current.sendAction(actionRequest(), 'Submitted: Request form')
+    })
+    expect(control.agents).toHaveLength(1)
+    await act(async () => {
+      resolveRun()
+      await pending
+    })
+  })
+
+  it('ignores an action with no text', async () => {
+    const { result } = renderAgent()
+    await act(async () => {
+      await result.current.sendAction(actionRequest(), '   ')
+    })
+    expect(control.agents).toHaveLength(0)
+    expect(result.current.messages).toEqual([])
   })
 })
 

@@ -104,6 +104,136 @@ async function expectNoViolations(node: Element) {
   expect(results.violations).toEqual([])
 }
 
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown>> {
+  const parsed: unknown = await request.json()
+  if (!isJsonRecord(parsed)) {
+    throw new Error('Expected a JSON object')
+  }
+  return parsed
+}
+
+function userActionOf(body: Record<string, unknown> | undefined): {
+  key: string
+  action: Record<string, unknown>
+} {
+  const forwarded = body?.forwardedProps
+  if (!isJsonRecord(forwarded)) {
+    throw new Error('Missing forwardedProps')
+  }
+  const envelope = forwarded.a2uiAction
+  if (!isJsonRecord(envelope)) {
+    throw new Error('Missing a2uiAction')
+  }
+  const key = envelope.idempotencyKey
+  const action = envelope.userAction
+  if (typeof key !== 'string' || !isJsonRecord(action)) {
+    throw new Error('Missing action')
+  }
+  return { key, action }
+}
+
+function textReply(text: string): string {
+  return [
+    '{"type":"RUN_STARTED","threadId":"t","runId":"r2","protocolVersion":"1.0"}',
+    '{"type":"TEXT_MESSAGE_START","messageId":"echo","role":"assistant"}',
+    `{"type":"TEXT_MESSAGE_CONTENT","messageId":"echo","delta":${JSON.stringify(text)}}`,
+    '{"type":"TEXT_MESSAGE_END","messageId":"echo"}',
+    '{"type":"RUN_FINISHED","threadId":"t","runId":"r2"}',
+  ].join('\n')
+}
+
+function buttonRun(actionName: string, label: string): string {
+  const operations = [
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 'request-form',
+        catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+      },
+    },
+    {
+      version: '1.0',
+      updateComponents: {
+        surfaceId: 'request-form',
+        components: [
+          { id: 'root', component: 'Column', children: ['title', 'go'] },
+          { id: 'title', component: 'Text', text: 'Request form' },
+          {
+            id: 'go',
+            component: 'Button',
+            child: 'goLabel',
+            action: { event: { name: actionName } },
+          },
+          { id: 'goLabel', component: 'Text', text: label },
+        ],
+      },
+    },
+  ]
+  return [
+    '{"type":"RUN_STARTED","threadId":"t","runId":"r","protocolVersion":"1.0"}',
+    JSON.stringify({
+      type: 'ACTIVITY_SNAPSHOT',
+      messageId: 'a2ui-surface-request-form',
+      activityType: 'a2ui-surface',
+      replace: true,
+      content: { a2ui_operations: operations },
+    }),
+    '{"type":"RUN_FINISHED","threadId":"t","runId":"r"}',
+  ].join('\n')
+}
+
+function shadowButtons(root: ParentNode): HTMLButtonElement[] {
+  const buttons: HTMLButtonElement[] = []
+  const walk = (node: ParentNode) => {
+    for (const button of node.querySelectorAll('button')) {
+      if (button instanceof HTMLButtonElement) {
+        buttons.push(button)
+      }
+    }
+    for (const element of node.querySelectorAll('*')) {
+      if (element.shadowRoot !== null) {
+        walk(element.shadowRoot)
+      }
+    }
+  }
+  walk(root)
+  return buttons
+}
+
+function labeledInput(root: ParentNode, label: string): HTMLInputElement {
+  const walk = (node: ParentNode): HTMLInputElement | null => {
+    for (const lab of node.querySelectorAll('label')) {
+      if (lab.textContent !== label) {
+        continue
+      }
+      const owner = lab.parentElement ?? node
+      const input = owner.querySelector('input')
+      if (input instanceof HTMLInputElement) {
+        return input
+      }
+    }
+    for (const element of node.querySelectorAll('*')) {
+      if (element.shadowRoot === null) {
+        continue
+      }
+      const nested = walk(element.shadowRoot)
+      if (nested !== null) {
+        return nested
+      }
+    }
+    return null
+  }
+  const input = walk(root)
+  if (input === null) {
+    throw new Error(`Missing input ${label}`)
+  }
+  return input
+}
+
 async function sendPrompt(text: string) {
   fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: text } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
@@ -470,5 +600,164 @@ describe('ConversationScreen', () => {
     expect(before).toBeGreaterThanOrEqual(0)
     expect(card).toBeGreaterThan(before)
     expect(after).toBeGreaterThan(card)
+  })
+
+  it('sends one form submission with the field values and shows the reply', async () => {
+    const bodies: Record<string, unknown>[] = []
+    server.use(
+      http.post(url, async ({ request }) => {
+        bodies.push(await readJson(request))
+        if (bodies.length === 1) {
+          return sseResponse(jsonlToSse(formFixture))
+        }
+        return sseResponse(jsonlToSse(textReply('Got Ada')))
+      }),
+    )
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Contact')
+    const host = await waitFor(() => surfaceHost('contact-form'))
+    const name = await waitFor(() => labeledInput(host, 'Name'))
+    const email = await waitFor(() => labeledInput(host, 'Email'))
+    fireEvent.input(name, { target: { value: 'Ada' } })
+    fireEvent.input(email, { target: { value: 'ada@example.com' } })
+    const submit = shadowButtons(host)[0]
+    if (submit === undefined) {
+      throw new Error('Missing submit')
+    }
+    fireEvent.click(submit)
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Submitted contact form')
+    expect(bodies).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => {
+      expect(screen.getByText('Got Ada')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Submitted contact form')).toBeInTheDocument()
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0]?.threadId).toBe(bodies[1]?.threadId)
+    const sent = userActionOf(bodies[1])
+    expect(sent.action).toMatchObject({
+      name: 'submit_contact',
+      surfaceId: 'contact-form',
+      sourceComponentId: 'submit',
+      context: { name: 'Ada', email: 'ada@example.com' },
+    })
+    expect(sent.key).toEqual(expect.any(String))
+    expect(JSON.stringify(bodies[1]?.messages)).not.toContain('A2UI user action')
+  })
+
+  it('sends one action when a button is clicked twice', async () => {
+    const bodies: Record<string, unknown>[] = []
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const encoder = new TextEncoder()
+    server.use(
+      http.post(url, async ({ request }) => {
+        bodies.push(await readJson(request))
+        if (bodies.length === 1) {
+          return sseResponse(jsonlToSse(buttonRun('refresh', 'Refresh')))
+        }
+        return sseResponse(
+          new ReadableStream({
+            async start(controller) {
+              await gate
+              controller.enqueue(encoder.encode(jsonlToSse(textReply('Refreshed the form.'))))
+              controller.close()
+            },
+          }),
+        )
+      }),
+    )
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Show the form')
+    const button = await waitFor(() => {
+      const found = shadowButtons(surfaceHost('request-form'))[0]
+      if (found === undefined) {
+        throw new Error('Missing refresh')
+      }
+      return found
+    })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => {
+      expect(bodies).toHaveLength(2)
+    })
+    expect(shadowButtons(surfaceHost('request-form'))[0]).toBeDisabled()
+    expect(screen.getByText('Refreshed: Request form')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    release()
+    await waitFor(() => {
+      expect(screen.getByText('Refreshed the form.')).toBeInTheDocument()
+    })
+    expect(bodies).toHaveLength(2)
+  })
+
+  it('reuses the idempotency key when an action is retried', async () => {
+    let calls = 0
+    const keys: string[] = []
+    server.use(
+      http.post(url, async ({ request }) => {
+        calls += 1
+        const body = await readJson(request)
+        if (calls === 1) {
+          return sseResponse(jsonlToSse(buttonRun('refresh', 'Refresh')))
+        }
+        keys.push(userActionOf(body).key)
+        if (calls === 2) {
+          return HttpResponse.error()
+        }
+        return sseResponse(jsonlToSse(textReply('Saved')))
+      }),
+    )
+    render(<ConversationScreen connection={connection()} sleep={() => Promise.resolve()} />)
+    await sendPrompt('Show the form')
+    const button = await waitFor(() => {
+      const found = shadowButtons(surfaceHost('request-form'))[0]
+      if (found === undefined) {
+        throw new Error('Missing refresh')
+      }
+      return found
+    })
+    fireEvent.click(button)
+    await waitFor(() => {
+      expect(screen.getByText('Saved')).toBeInTheDocument()
+    })
+    expect(keys).toEqual([keys[0], keys[0]])
+    expect(keys[0]).toEqual(expect.any(String))
+    expect(screen.getAllByText('Refreshed: Request form')).toHaveLength(1)
+  })
+
+  it('asks before a consequential action and sends nothing when cancelled', async () => {
+    const bodies: Record<string, unknown>[] = []
+    server.use(
+      http.post(url, async ({ request }) => {
+        bodies.push(await readJson(request))
+        if (bodies.length === 1) {
+          return sseResponse(jsonlToSse(buttonRun('submit', 'Submit')))
+        }
+        return sseResponse(jsonlToSse(textReply('Sent')))
+      }),
+    )
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Show the form')
+    const button = await waitFor(() => {
+      const found = shadowButtons(surfaceHost('request-form'))[0]
+      if (found === undefined) {
+        throw new Error('Missing submit')
+      }
+      return found
+    })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Submitted: Request form')
+    expect(bodies).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(bodies).toHaveLength(1)
+    expect(shadowButtons(surfaceHost('request-form'))[0]).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }))
+    expect(screen.queryByText('Submitted: Request form')).not.toBeInTheDocument()
+    expect(bodies).toHaveLength(1)
   })
 })

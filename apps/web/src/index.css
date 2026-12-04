@@ -211,6 +211,22 @@ select {
   background: #eef2ff;
 }
 
+.action-confirm {
+  padding: 0.9rem 1rem;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 0.75rem;
+}
+
+.action-confirm h3,
+.action-confirm p {
+  margin: 0;
+}
+
+.action-confirm p {
+  margin-top: 0.35rem;
+}
+
 .prompt {
   display: grid;
   gap: 0.5rem;

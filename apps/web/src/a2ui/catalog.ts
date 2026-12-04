@@ -15,6 +15,22 @@ export const appCatalog = basicCatalog.derive({
   functions: [...basicCatalog.functions.keys()],
 })
 
+/**
+ * Action-name tokens that change something the user cannot easily undo.
+ * A click on one of these asks for confirmation and sends nothing until then.
+ */
+export const CONSEQUENTIAL_ACTIONS = ['submit', 'approve', 'delete', 'pay'] as const
+
+const consequentialTokens: ReadonlySet<string> = new Set(CONSEQUENTIAL_ACTIONS)
+
+export function isConsequentialAction(name: string): boolean {
+  const tokens = name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 0)
+  return tokens.some((token) => consequentialTokens.has(token))
+}
+
 function escapeHtml(markdown: string): string {
   return markdown.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
