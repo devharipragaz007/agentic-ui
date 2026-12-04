@@ -5,6 +5,7 @@ import {
   appCatalog,
   ensureConstructableStyles,
   installA2uiTheme,
+  isConsequentialAction,
   renderSurfaceMarkdown,
 } from './catalog'
 
@@ -19,6 +20,17 @@ describe('appCatalog', () => {
     for (const name of REQUIRED) {
       expect(appCatalog.components.has(name)).toBe(true)
     }
+  })
+
+  it('marks submit, approve, delete, and pay as consequential', () => {
+    expect(isConsequentialAction('submit')).toBe(true)
+    expect(isConsequentialAction('Submit_Contact')).toBe(true)
+    expect(isConsequentialAction('approve-order')).toBe(true)
+    expect(isConsequentialAction('delete')).toBe(true)
+    expect(isConsequentialAction('pay_now')).toBe(true)
+    expect(isConsequentialAction('refresh')).toBe(false)
+    expect(isConsequentialAction('payment')).toBe(false)
+    expect(isConsequentialAction('')).toBe(false)
   })
 
   it('escapes markdown before the text component paints it', async () => {

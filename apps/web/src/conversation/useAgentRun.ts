@@ -3,6 +3,11 @@ import type { Connection } from '@agentic-ui/shared'
 import { useEffect, useRef, useState } from 'react'
 
 import {
+  actionForwardedProps,
+  type ActionForwardedProps,
+  type ActionRequest,
+} from '../a2ui/actionPayload'
+import {
   A2UIMessageRouter,
   type A2uiOperation,
   type RoutedSurface,
@@ -13,6 +18,12 @@ export const AGENT_RUN_ERROR = "The agent couldn't finish. Try again."
 export const AGENT_CONNECTION_LOST = 'Connection lost — Retry'
 
 const RETRY_LIMIT = 3
+
+type Turn = {
+  content: string
+  forwardedProps?: ActionForwardedProps
+  replay: boolean
+}
 
 export type AgentRunStatus = 'idle' | 'running' | 'error'
 
@@ -173,7 +184,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
   const runTokenRef = useRef(0)
   const agentRef = useRef<ReturnType<typeof createAgent> | null>(null)
   const retryAbortRef = useRef<AbortController | null>(null)
-  const lastPromptRef = useRef<string | null>(null)
+  const lastTurnRef = useRef<Turn | null>(null)
   const seenConnectionId = useRef(connectionId)
   const routerRef = useRef(new A2UIMessageRouter())
 
@@ -199,7 +210,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     agentRef.current?.abortRun()
     retryAbortRef.current?.abort()
     seenRef.current = new Set()
-    lastPromptRef.current = null
+    lastTurnRef.current = null
     routerRef.current.reset()
     replaceMessages([])
     settle('idle', null)
@@ -304,23 +315,29 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     return runTokenRef.current !== token
   }
 
-  async function send(text: string): Promise<void> {
+  async function startTurn(turn: Turn): Promise<void> {
     const active = connectionRef.current
-    const trimmed = text.trim()
+    const trimmed = turn.content.trim()
     if (active === null || trimmed.length === 0 || statusRef.current === 'running') {
       return
     }
     const token = runTokenRef.current + 1
     runTokenRef.current = token
     seenRef.current = new Set()
-    const userMessage: TranscriptMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: trimmed,
-      stopped: false,
+    if (!turn.replay) {
+      const userMessage: TranscriptMessage = {
+        id: crypto.randomUUID(),
+        role: 'user',
+        content: trimmed,
+        stopped: false,
+      }
+      replaceMessages([...messagesRef.current, userMessage])
     }
-    replaceMessages([...messagesRef.current, userMessage])
-    lastPromptRef.current = trimmed
+    const stored: Turn = { content: trimmed, replay: false }
+    if (turn.forwardedProps !== undefined) {
+      stored.forwardedProps = turn.forwardedProps
+    }
+    lastTurnRef.current = stored
     const retryAbort = new AbortController()
     retryAbortRef.current = retryAbort
     statusRef.current = 'running'
@@ -354,7 +371,12 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
       }
       const runError = { current: false }
       try {
-        await agent.runAgent({ runId: crypto.randomUUID() }, subscriber(token, runError))
+        await agent.runAgent(
+          turn.forwardedProps === undefined
+            ? { runId: crypto.randomUUID() }
+            : { runId: crypto.randomUUID(), forwardedProps: turn.forwardedProps },
+          subscriber(token, runError),
+        )
         if (stale(token)) {
           return
         }
@@ -404,7 +426,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     retryAbortRef.current?.abort()
     agentRef.current?.abortRun()
     seenRef.current = new Set()
-    lastPromptRef.current = null
+    lastTurnRef.current = null
     routerRef.current.reset()
     replaceMessages([])
     const next = resetThread(active.id)
@@ -412,12 +434,31 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     settle('idle', null)
   }
 
+  function send(text: string): Promise<void> {
+    return startTurn({ content: text, replay: false })
+  }
+
+  function sendAction(request: ActionRequest, transcript: string): Promise<void> {
+    return startTurn({
+      content: transcript,
+      forwardedProps: actionForwardedProps(request),
+      replay: false,
+    })
+  }
+
   function retry() {
-    const prompt = lastPromptRef.current
-    if (prompt === null) {
+    const last = lastTurnRef.current
+    if (last === null) {
       return
     }
-    void send(prompt)
+    const turn: Turn = {
+      content: last.content,
+      replay: last.forwardedProps !== undefined,
+    }
+    if (last.forwardedProps !== undefined) {
+      turn.forwardedProps = last.forwardedProps
+    }
+    void startTurn(turn)
   }
 
   return {
@@ -427,6 +468,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     errorMessage,
     threadId,
     send,
+    sendAction,
     stop,
     newConversation,
     retry,
