@@ -1,11 +1,15 @@
 import { ConnectionSchema, type Connection } from '@agentic-ui/shared'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import axe from 'axe-core'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import textOnly from '../../../../packages/shared/fixtures/text-only-reply.jsonl?raw'
 import agentError from '../../../../packages/shared/fixtures/agent-error.jsonl?raw'
+import cardFixture from '../../../../packages/shared/fixtures/a2ui-card.jsonl?raw'
+import formFixture from '../../../../packages/shared/fixtures/a2ui-form.jsonl?raw'
+import surfaceUpdate from '../../../../packages/shared/fixtures/surface-update.jsonl?raw'
 
 import { ConversationScreen } from './ConversationScreen'
 import { AGENT_CONNECTION_LOST, AGENT_RUN_ERROR } from './useAgentRun'
@@ -54,6 +58,50 @@ function sseResponse(body: BodyInit): HttpResponse {
     status: 200,
     headers: { 'Content-Type': 'text/event-stream' },
   })
+}
+
+function shadowText(root: ParentNode): string {
+  let text = ''
+  for (const node of root.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      text += node.textContent ?? ''
+    } else if (node instanceof Element) {
+      if (node.shadowRoot !== null) {
+        text += shadowText(node.shadowRoot)
+      }
+      text += shadowText(node)
+    }
+  }
+  return text
+}
+
+function surfaceHost(surfaceId: string): HTMLElement {
+  const host = document.querySelector(`[data-surface-id="${surfaceId}"]`)
+  if (!(host instanceof HTMLElement)) {
+    throw new Error(`Missing surface ${surfaceId}`)
+  }
+  return host
+}
+
+function shadowLabels(root: ParentNode): string[] {
+  const labels: string[] = []
+  const walk = (node: ParentNode) => {
+    for (const label of node.querySelectorAll('label')) {
+      labels.push(label.textContent ?? '')
+    }
+    for (const element of node.querySelectorAll('*')) {
+      if (element.shadowRoot !== null) {
+        walk(element.shadowRoot)
+      }
+    }
+  }
+  walk(root)
+  return labels
+}
+
+async function expectNoViolations(node: Element) {
+  const results = await axe.run(node)
+  expect(results.violations).toEqual([])
 }
 
 async function sendPrompt(text: string) {
@@ -274,7 +322,7 @@ describe('ConversationScreen', () => {
     expect(calls).toBe(5)
   })
 
-  it('shows Working… during a tool call and a placeholder for UI content', async () => {
+  it('shows Working… during a tool call', async () => {
     const events = [
       '{"type":"RUN_STARTED","threadId":"t","runId":"r","protocolVersion":"1.0"}',
       '{"type":"TOOL_CALL_START","toolCallId":"call-1","toolCallName":"lookup"}',
@@ -292,11 +340,135 @@ describe('ConversationScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Working…')
     })
     await waitFor(() => {
-      expect(screen.getByText('[UI content]')).toBeInTheDocument()
       expect(screen.getByText('Done')).toBeInTheDocument()
     })
+    expect(screen.queryByText('[UI content]')).not.toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent('Idle')
     })
+  })
+
+  it('renders the card fixture title and fields, and announces the new surface', async () => {
+    server.use(http.post(url, () => sseResponse(jsonlToSse(cardFixture))))
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Where is my order?')
+    await waitFor(() => {
+      expect(shadowText(surfaceHost('order-card'))).toContain('Order 1042')
+      expect(shadowText(surfaceHost('order-card'))).toContain('Preparing')
+    })
+    expect(
+      screen.getAllByRole('listitem').filter((item) => item.dataset.surface === 'order-card'),
+    ).toHaveLength(1)
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'New interface: Order 1042',
+    )
+    expect(shadowText(document.body)).not.toContain('a2ui_operations')
+    await expectNoViolations(surfaceHost('order-card'))
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }))
+    expect(document.querySelector('[data-surface-id="order-card"]')).toBeNull()
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('')
+  })
+
+  it('renders the form fixture with labelled inputs and focuses the first one', async () => {
+    server.use(http.post(url, () => sseResponse(jsonlToSse(formFixture))))
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Contact')
+    await waitFor(() => {
+      const host = surfaceHost('contact-form')
+      const labels = shadowLabels(host)
+      expect(labels).toEqual(expect.arrayContaining(['Name', 'Email']))
+      const fields = host.querySelectorAll('a2ui-basic-textfield')
+      expect(fields.length).toBeGreaterThan(1)
+      const active = document.activeElement
+      const first = fields[0]
+      const focused =
+        active === first ||
+        (first instanceof HTMLElement &&
+          (first.contains(active) || first.shadowRoot?.activeElement === active))
+      expect(focused).toBe(true)
+      const second = fields[1]
+      const secondFocused =
+        active === second ||
+        (second instanceof HTMLElement &&
+          (second.contains(active) || second.shadowRoot?.activeElement === active))
+      expect(secondFocused).toBe(false)
+    })
+    await expectNoViolations(surfaceHost('contact-form'))
+  })
+
+  it('updates a surface in place when the fixture sends a second snapshot', async () => {
+    const lines = linesOf(surfaceUpdate)
+    const first = lines.slice(0, 2)
+    const rest = lines.slice(2)
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const encoder = new TextEncoder()
+    server.use(
+      http.post(url, () =>
+        sseResponse(
+          new ReadableStream({
+            async start(controller) {
+              for (const line of first) {
+                controller.enqueue(encoder.encode(`data: ${line}\n\n`))
+              }
+              await gate
+              for (const line of rest) {
+                controller.enqueue(encoder.encode(`data: ${line}\n\n`))
+              }
+              controller.close()
+            },
+          }),
+        ),
+      ),
+    )
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Update the order')
+    await waitFor(() => {
+      expect(shadowText(surfaceHost('order-card'))).toContain('Preparing')
+    })
+    expect(
+      screen.getAllByRole('listitem').filter((item) => item.dataset.surface === 'order-card'),
+    ).toHaveLength(1)
+    release()
+    await waitFor(() => {
+      expect(shadowText(surfaceHost('order-card'))).toContain('Shipped')
+    })
+    expect(shadowText(surfaceHost('order-card'))).not.toContain('Preparing')
+    expect(
+      screen.getAllByRole('listitem').filter((item) => item.dataset.surface === 'order-card'),
+    ).toHaveLength(1)
+    await expectNoViolations(surfaceHost('order-card'))
+  })
+
+  it('shows text and a surface in arrival order', async () => {
+    const cardLines = linesOf(cardFixture)
+    const snapshot = cardLines.find((line) => line.includes('ACTIVITY_SNAPSHOT'))
+    const mixed = [
+      '{"type":"RUN_STARTED","threadId":"t","runId":"r","protocolVersion":"1.0"}',
+      '{"type":"TEXT_MESSAGE_START","messageId":"before","role":"assistant"}',
+      '{"type":"TEXT_MESSAGE_CONTENT","messageId":"before","delta":"Before the card."}',
+      '{"type":"TEXT_MESSAGE_END","messageId":"before"}',
+      snapshot ?? '',
+      '{"type":"TEXT_MESSAGE_START","messageId":"after","role":"assistant"}',
+      '{"type":"TEXT_MESSAGE_CONTENT","messageId":"after","delta":"After the card."}',
+      '{"type":"TEXT_MESSAGE_END","messageId":"after"}',
+      '{"type":"RUN_FINISHED","threadId":"t","runId":"r"}',
+    ].join('\n')
+    server.use(http.post(url, () => sseResponse(jsonlToSse(mixed))))
+    render(<ConversationScreen connection={connection()} />)
+    await sendPrompt('Show both')
+    await waitFor(() => {
+      expect(shadowText(surfaceHost('order-card'))).toContain('Order 1042')
+    })
+    const items = screen.getAllByRole('listitem')
+    const readable = items.map((item) => shadowText(item))
+    const before = readable.findIndex((text) => text.includes('Before the card.'))
+    const card = readable.findIndex((text) => text.includes('Order 1042'))
+    const after = readable.findIndex((text) => text.includes('After the card.'))
+    expect(before).toBeGreaterThanOrEqual(0)
+    expect(card).toBeGreaterThan(before)
+    expect(after).toBeGreaterThan(card)
   })
 })

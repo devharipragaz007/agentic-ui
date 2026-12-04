@@ -2,11 +2,15 @@ import type { AgentSubscriber } from '@ag-ui/client'
 import type { Connection } from '@agentic-ui/shared'
 import { useEffect, useRef, useState } from 'react'
 
+import {
+  A2UIMessageRouter,
+  type A2uiOperation,
+  type RoutedSurface,
+} from '../a2ui/A2UIMessageRouter'
 import { createAgent } from '../connections/createAgent'
 
 export const AGENT_RUN_ERROR = "The agent couldn't finish. Try again."
 export const AGENT_CONNECTION_LOST = 'Connection lost — Retry'
-export const UI_CONTENT_PLACEHOLDER = '[UI content]'
 
 const RETRY_LIMIT = 3
 
@@ -17,6 +21,8 @@ export type TranscriptMessage = {
   role: 'user' | 'assistant'
   content: string
   stopped: boolean
+  surfaceId?: string
+  operations?: A2uiOperation[]
 }
 
 export type RetrySleep = (milliseconds: number, signal: AbortSignal) => Promise<void>
@@ -30,6 +36,7 @@ type KeyedEvent = {
   messageId?: string
   delta?: string
   toolCallId?: string
+  content?: unknown
 }
 
 const threads = new Map<string, string>()
@@ -79,12 +86,55 @@ function delayForAttempt(attempt: number): number {
 }
 
 function eventKey(event: KeyedEvent): string {
-  return JSON.stringify([
-    event.type,
-    event.messageId ?? '',
-    event.delta ?? '',
-    event.toolCallId ?? '',
-  ])
+  const parts = [event.type, event.messageId ?? '', event.delta ?? '', event.toolCallId ?? '']
+  // Two surface snapshots share a messageId. The content distinguishes an update
+  // from a duplicate of the same snapshot.
+  if (event.type === 'ACTIVITY_SNAPSHOT') {
+    parts.push(JSON.stringify(event.content ?? null))
+  }
+  return JSON.stringify(parts)
+}
+
+export function applyRoutedSurfaces(
+  messages: readonly TranscriptMessage[],
+  surfaces: readonly RoutedSurface[],
+): TranscriptMessage[] {
+  const byId = new Map(surfaces.map((surface) => [surface.surfaceId, surface]))
+  const next: TranscriptMessage[] = []
+  const seen = new Set<string>()
+  for (const message of messages) {
+    if (message.surfaceId === undefined) {
+      next.push(message)
+      continue
+    }
+    const surface = byId.get(message.surfaceId)
+    if (surface === undefined) {
+      continue
+    }
+    seen.add(message.surfaceId)
+    next.push({
+      id: message.id,
+      role: 'assistant',
+      content: '',
+      stopped: message.stopped,
+      surfaceId: surface.surfaceId,
+      operations: surface.operations,
+    })
+  }
+  for (const surface of surfaces) {
+    if (seen.has(surface.surfaceId)) {
+      continue
+    }
+    next.push({
+      id: `surface:${surface.surfaceId}`,
+      role: 'assistant',
+      content: '',
+      stopped: false,
+      surfaceId: surface.surfaceId,
+      operations: surface.operations,
+    })
+  }
+  return next
 }
 
 function isAbortError(error: unknown): boolean {
@@ -125,6 +175,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
   const retryAbortRef = useRef<AbortController | null>(null)
   const lastPromptRef = useRef<string | null>(null)
   const seenConnectionId = useRef(connectionId)
+  const routerRef = useRef(new A2UIMessageRouter())
 
   function replaceMessages(next: TranscriptMessage[]) {
     messagesRef.current = next
@@ -149,6 +200,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     retryAbortRef.current?.abort()
     seenRef.current = new Set()
     lastPromptRef.current = null
+    routerRef.current.reset()
     replaceMessages([])
     settle('idle', null)
     setThreadId(connectionId === null ? null : threadIdFor(connectionId))
@@ -196,17 +248,6 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     )
   }
 
-  function showPlaceholder(token: number, messageId: string) {
-    const id = transcriptId(token, `ui:${messageId}`)
-    if (messagesRef.current.some((message) => message.id === id)) {
-      return
-    }
-    replaceMessages([
-      ...messagesRef.current,
-      { id, role: 'assistant', content: UI_CONTENT_PLACEHOLDER, stopped: false },
-    ])
-  }
-
   function changeTools(delta: number) {
     toolsRef.current = Math.max(0, toolsRef.current + delta)
     setWorking(toolsRef.current > 0)
@@ -244,13 +285,11 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
         if (!accept(token, event)) {
           return
         }
-        showPlaceholder(token, event.messageId)
-      },
-      onActivityDeltaEvent({ event }) {
-        if (!accept(token, event)) {
+        const routed = routerRef.current.ingest(event)
+        if (routed === null) {
           return
         }
-        showPlaceholder(token, event.messageId)
+        replaceMessages(applyRoutedSurfaces(messagesRef.current, routed))
       },
       onRunErrorEvent({ event }) {
         if (!accept(token, event)) {
@@ -296,6 +335,9 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
       const agent = createAgent(active, { threadId: currentThread })
       agentRef.current = agent
       for (const message of messagesRef.current) {
+        if (message.surfaceId !== undefined) {
+          continue
+        }
         if (message.role === 'assistant') {
           agent.addMessage({
             id: message.id,
@@ -363,6 +405,7 @@ export function useAgentRun(connection: Connection | null, options?: UseAgentRun
     agentRef.current?.abortRun()
     seenRef.current = new Set()
     lastPromptRef.current = null
+    routerRef.current.reset()
     replaceMessages([])
     const next = resetThread(active.id)
     setThreadId(next)

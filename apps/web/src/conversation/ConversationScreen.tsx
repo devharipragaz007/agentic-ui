@@ -1,5 +1,8 @@
 import type { Connection } from '@agentic-ui/shared'
+import { useEffect, useRef, useState } from 'react'
 
+import { A2UISurfaceBlock } from '../a2ui/A2UISurfaceBlock'
+import { isSurfaceMessage, nextSurfaceAnnouncement } from '../a2ui/surfaceText'
 import { PromptInput } from './PromptInput'
 import {
   AGENT_CONNECTION_LOST,
@@ -28,6 +31,15 @@ function statusText(status: AgentRunStatus, working: boolean): string {
 
 export function ConversationScreen({ connection, sleep }: ConversationScreenProps) {
   const run = useAgentRun(connection, sleep === undefined ? undefined : { sleep })
+  const announcedRef = useRef(new Set<string>())
+  const [surfaceLive, setSurfaceLive] = useState('')
+  useEffect(() => {
+    const result = nextSurfaceAnnouncement(announcedRef.current, run.messages)
+    announcedRef.current = result.announced
+    if (result.text !== null) {
+      setSurfaceLive(result.text)
+    }
+  }, [run.messages])
   if (connection === null) {
     return (
       <section className="conversation" aria-label="Conversation">
@@ -68,13 +80,21 @@ export function ConversationScreen({ connection, sleep }: ConversationScreenProp
             key={message.id}
             data-role={message.role}
             data-stopped={message.stopped ? 'true' : 'false'}
+            data-surface={message.surfaceId}
           >
             <span>{message.role === 'user' ? 'You' : 'Agent'}</span>
-            <p>{message.content}</p>
+            {isSurfaceMessage(message) ? (
+              <A2UISurfaceBlock surfaceId={message.surfaceId} operations={message.operations} />
+            ) : (
+              <p>{message.content}</p>
+            )}
             {message.stopped ? <span>Stopped</span> : null}
           </li>
         ))}
       </ol>
+      <div aria-live="polite" className="sr-only">
+        {surfaceLive}
+      </div>
       {run.status === 'running' ? (
         <button
           type="button"

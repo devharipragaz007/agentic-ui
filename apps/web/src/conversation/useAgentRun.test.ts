@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AGENT_CONNECTION_LOST,
   AGENT_RUN_ERROR,
-  UI_CONTENT_PLACEHOLDER,
+  applyRoutedSurfaces,
   useAgentRun,
   waitForRetry,
   type RetrySleep,
+  type TranscriptMessage,
 } from './useAgentRun'
 
 type MockAgent = {
@@ -165,7 +166,7 @@ describe('useAgentRun', () => {
     expect(result.current.messages[1]?.content).toBe('Hi')
   })
 
-  it('ignores duplicate events and shows one UI placeholder', async () => {
+  it('ignores duplicate events and does not invent a surface', async () => {
     const content = { type: 'TEXT_MESSAGE_CONTENT', messageId: 'msg-1', delta: 'Hi' }
     const start = { type: 'TEXT_MESSAGE_START', messageId: 'msg-1' }
     const toolStart = { type: 'TOOL_CALL_START', toolCallId: 'call-1', toolCallName: 'lookup' }
@@ -204,7 +205,8 @@ describe('useAgentRun', () => {
       await result.current.send('hello')
     })
     const assistant = result.current.messages.filter((message) => message.role === 'assistant')
-    expect(assistant.map((message) => message.content)).toEqual(['Hi', UI_CONTENT_PLACEHOLDER])
+    expect(assistant.map((message) => message.content)).toEqual(['Hi'])
+    expect(assistant.some((message) => message.surfaceId !== undefined)).toBe(false)
     expect(result.current.errorMessage).toBe(AGENT_RUN_ERROR)
     expect(result.current.errorMessage).not.toContain('Upstream')
     expect(result.current.errorMessage).not.toContain('MODEL_ERROR')
@@ -560,5 +562,133 @@ describe('useAgentRun', () => {
       await result.current.send('hello')
     })
     expect(result.current.messages).toEqual([])
+  })
+
+  it('keeps one surface block and updates it when the snapshot changes', async () => {
+    control.run = (_agent, subscriber) => {
+      emit(subscriber, 'onTextMessageContentEvent', {
+        type: 'TEXT_MESSAGE_CONTENT',
+        messageId: 'msg-1',
+        delta: 'Before',
+      })
+      emit(subscriber, 'onActivitySnapshotEvent', surfaceEvent('order-card', 'Preparing'))
+      emit(subscriber, 'onActivitySnapshotEvent', surfaceEvent('order-card', 'Preparing'))
+      emit(subscriber, 'onActivitySnapshotEvent', surfaceEvent('order-card', 'Shipped'))
+      emit(subscriber, 'onTextMessageContentEvent', {
+        type: 'TEXT_MESSAGE_CONTENT',
+        messageId: 'msg-2',
+        delta: 'After',
+      })
+      return Promise.resolve()
+    }
+    const { result } = renderAgent()
+    await act(async () => {
+      await result.current.send('where')
+    })
+    const surfaces = result.current.messages.filter((message) => message.surfaceId !== undefined)
+    expect(surfaces).toHaveLength(1)
+    expect(surfaces[0]?.surfaceId).toBe('order-card')
+    expect(JSON.stringify(surfaces[0]?.operations)).toContain('Shipped')
+    expect(JSON.stringify(surfaces[0]?.operations)).not.toContain('Preparing')
+    expect(result.current.messages.map((message) => message.content)).toEqual([
+      'where',
+      'Before',
+      '',
+      'After',
+    ])
+  })
+
+  it('does not send surface blocks back to the agent and drops them for a new conversation', async () => {
+    let calls = 0
+    control.run = (_agent, subscriber) => {
+      calls += 1
+      emit(
+        subscriber,
+        'onActivitySnapshotEvent',
+        surfaceEvent(calls === 1 ? 'order-card' : 'next-card', calls === 1 ? 'Preparing' : 'Next'),
+      )
+      return Promise.resolve()
+    }
+    const { result } = renderAgent()
+    await act(async () => {
+      await result.current.send('first')
+    })
+    await act(async () => {
+      await result.current.send('second')
+    })
+    const replayed = control.agents[1]?.messages ?? []
+    expect(replayed.map((message) => message.content)).toEqual(['first', 'second'])
+    expect(replayed.some((message) => message.content === '')).toBe(false)
+    act(() => {
+      result.current.newConversation()
+    })
+    expect(result.current.messages).toEqual([])
+    await act(async () => {
+      await result.current.send('third')
+    })
+    expect(result.current.messages.filter((message) => message.surfaceId !== undefined)).toEqual([
+      expect.objectContaining({ surfaceId: 'next-card' }),
+    ])
+  })
+})
+
+function surfaceEvent(surfaceId: string, text: string) {
+  return {
+    type: 'ACTIVITY_SNAPSHOT',
+    messageId: 'a2ui-surface-call_order_card',
+    activityType: 'a2ui-surface',
+    content: {
+      a2ui_operations: [
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId,
+            catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+          },
+        },
+        {
+          version: '1.0',
+          updateComponents: {
+            surfaceId,
+            components: [{ id: 'title', component: 'Text', text }],
+          },
+        },
+      ],
+    },
+  }
+}
+
+describe('applyRoutedSurfaces', () => {
+  it('updates a surface in place, drops one that left, and keeps stopped text', () => {
+    const text: TranscriptMessage = {
+      id: 'text-1',
+      role: 'assistant',
+      content: 'Before',
+      stopped: true,
+    }
+    const kept: TranscriptMessage = {
+      id: 'surface:order-card',
+      role: 'assistant',
+      content: '',
+      stopped: true,
+      surfaceId: 'order-card',
+      operations: [{ version: '1.0' }],
+    }
+    const gone: TranscriptMessage = {
+      id: 'surface:old',
+      role: 'assistant',
+      content: '',
+      stopped: false,
+      surfaceId: 'old',
+      operations: [],
+    }
+    const next = applyRoutedSurfaces(
+      [text, kept, gone],
+      [{ surfaceId: 'order-card', operations: [{ version: '1.0', status: 'Shipped' }] }],
+    )
+    expect(next.map((message) => message.id)).toEqual(['text-1', 'surface:order-card'])
+    expect(next[0]?.stopped).toBe(true)
+    expect(next[1]?.stopped).toBe(true)
+    expect(next[1]?.operations).toEqual([{ version: '1.0', status: 'Shipped' }])
   })
 })
