@@ -1,0 +1,40 @@
+.a2ui-surface {
+  display: block;
+  margin-top: 0.35rem;
+}
+
+.a2ui-surface.a2ui-light {
+  --a2ui-color-primary: #9a3412;
+  --a2ui-color-on-primary: #fffdf8;
+  --a2ui-color-background: #f6f3ee;
+  --a2ui-color-on-background: #1c1917;
+  --a2ui-color-surface: #fffdf8;
+  --a2ui-color-on-surface: #1c1917;
+  --a2ui-color-input: #fff;
+  --a2ui-color-on-input: #1c1917;
+  --a2ui-color-border: #d6d3d1;
+  --a2ui-border-radius: 0.75rem;
+  --a2ui-button-border-radius: 0.75rem;
+  --a2ui-textfield-border-radius: 0.75rem;
+  --a2ui-font-family-title: 'Iowan Old Style', Palatino, Georgia, serif;
+  color-scheme: light;
+  font-family: 'Iowan Old Style', Palatino, 'Palatino Linotype', Georgia, serif;
+}
+
+.a2ui-surface.a2ui-dark {
+  --a2ui-color-primary: #fdba74;
+  --a2ui-color-on-primary: #1c1917;
+  --a2ui-color-background: #1c1917;
+  --a2ui-color-on-background: #fafaf9;
+  --a2ui-color-surface: #292524;
+  --a2ui-color-on-surface: #fafaf9;
+  --a2ui-color-input: #1c1917;
+  --a2ui-color-on-input: #fafaf9;
+  --a2ui-color-border: #44403c;
+  --a2ui-border-radius: 0.75rem;
+  --a2ui-button-border-radius: 0.75rem;
+  --a2ui-textfield-border-radius: 0.75rem;
+  --a2ui-font-family-title: 'Iowan Old Style', Palatino, Georgia, serif;
+  color-scheme: dark;
+  font-family: 'Iowan Old Style', Palatino, 'Palatino Linotype', Georgia, serif;
+}
