@@ -1,0 +1,4 @@
+{"type":"RUN_STARTED","threadId":"thread-error","runId":"run-error","protocolVersion":"1.0"}
+{"type":"TEXT_MESSAGE_START","messageId":"msg-error","role":"assistant"}
+{"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-error","delta":"Looking up that order."}
+{"type":"RUN_ERROR","message":"Upstream model request failed","code":"MODEL_ERROR"}
