@@ -9,7 +9,12 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+      exclude: [
+        'src/**/*.test.ts',
+        'src/**/*.test.tsx',
+        // Type-only Vite env augmentation. There is no runtime to cover.
+        'src/vite-env.d.ts',
+      ],
       thresholds: {
         lines: 100,
         branches: 100,
