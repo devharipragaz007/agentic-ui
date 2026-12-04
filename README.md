@@ -40,7 +40,9 @@ docs/            # ADRs and guides
 
 ## Connections
 
-The web app stores agent connections in the browser. Add a name, a URL, and a type (**Direct** or **Bridge**), then press **Test connection**. A successful check runs a minimal AG-UI request and shows **Connected**. An unreachable host, a 401, or a response that is not AG-UI shows a short explanation.
+The web app stores agent connections in the browser. Add a name, a URL, a type (**Direct** or **Bridge**), and a request method (**POST** by default). **Test connection** calls that method with a minimal AG-UI run and shows **Connected** when the reply is an event stream. An unreachable host, a 401, or a response that is not AG-UI shows a short explanation.
+
+With a connection selected, type a prompt and press Enter. The agent's reply streams into the conversation. Shift+Enter adds a line. **Stop** aborts the run, and **New conversation** starts a fresh thread on the same connection. A dropped connection is retried, then offered as **Connection lost — Retry**.
 
 Headers on a connection are for development tokens only. Real API keys belong in the bridge.
 

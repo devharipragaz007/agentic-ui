@@ -11,7 +11,19 @@ const valid = {
 
 describe('ConnectionSchema', () => {
   it('accepts a direct connection without headers or an agent id', () => {
-    expect(ConnectionSchema.parse(valid)).toEqual(valid)
+    expect(ConnectionSchema.parse(valid)).toEqual({ ...valid, method: 'POST' })
+  })
+
+  it('keeps a request method the user chose', () => {
+    expect(ConnectionSchema.parse({ ...valid, method: 'PUT' }).method).toBe('PUT')
+  })
+
+  it('rejects a method that is not a request method', () => {
+    const result = ConnectionSchema.safeParse({ ...valid, method: 'OPTIONS' })
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues[0]?.message).toBe('Choose a request method')
+    }
   })
 
   it('trims the name and url and keeps headers and an agent id', () => {
@@ -25,6 +37,7 @@ describe('ConnectionSchema', () => {
     })
     expect(parsed).toEqual({
       ...valid,
+      method: 'POST',
       type: 'bridge',
       agentId: 'planner',
       headers: [{ key: 'Authorization', value: 'Bearer dev' }],

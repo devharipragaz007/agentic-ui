@@ -49,6 +49,7 @@ describe('ConnectionForm', () => {
     const saved = onSave.mock.calls[0]?.[0]
     expect(saved?.name).toBe('Local')
     expect(saved?.type).toBe('agui-direct')
+    expect(saved?.method).toBe('POST')
     expect(saved?.url).toBe('http://localhost:8787/agent')
     expect(saved?.id).toEqual(expect.any(String))
   })
@@ -102,6 +103,7 @@ describe('ConnectionForm', () => {
     const { onSave } = renderForm(initial)
     expect(screen.getByLabelText('Name')).toHaveValue('Local')
     expect(screen.getByLabelText('Type')).toHaveValue('bridge')
+    expect(screen.getByLabelText('Method')).toHaveValue('POST')
     expect(screen.getByLabelText('URL')).toHaveValue('http://localhost:8787/agent')
     expect(screen.getByLabelText('Agent ID')).toHaveValue('planner')
     expect(screen.getByLabelText('Header 1 name')).toHaveValue('Authorization')
@@ -122,6 +124,23 @@ describe('ConnectionForm', () => {
     renderForm(initial)
     expect(screen.getByLabelText('Agent ID')).toHaveValue('')
     expect(screen.queryByLabelText('Header 1 name')).not.toBeInTheDocument()
+  })
+
+  it('saves the request method the user picks and ignores an unknown value', () => {
+    const initial = ConnectionSchema.parse({
+      id: 'conn-3',
+      name: 'Local',
+      type: 'agui-direct',
+      url: 'http://localhost:8787/agent',
+      method: 'GET',
+    })
+    const { onSave } = renderForm(initial)
+    expect(screen.getByLabelText('Method')).toHaveValue('GET')
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'OPTIONS' } })
+    expect(screen.getByLabelText('Method')).toHaveValue('GET')
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'PUT' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save connection' }))
+    expect(onSave.mock.calls[0]?.[0]?.method).toBe('PUT')
   })
 
   it('cancels without saving', () => {

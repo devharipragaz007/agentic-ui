@@ -1,6 +1,11 @@
 import { EventSchemas } from '@ag-ui/core/schemas'
-import { EventType, HttpAgent } from '@ag-ui/client'
+import { EventType } from '@ag-ui/client'
 import type { Connection } from '@agentic-ui/shared'
+
+import { fetchWithLocalAbort } from './browserFetch'
+import { createAgent } from './createAgent'
+
+export { fetchWithLocalAbort }
 
 export const CONNECTION_TEST_CONNECTED = 'Connected'
 export const CONNECTION_TEST_UNREACHABLE =
@@ -32,11 +37,8 @@ export async function testAgentConnection(
     bodyReady: null,
   }
 
-  const agent = new HttpAgent({
-    url: connection.url,
-    headers: headersToRecord(connection.headers),
+  const agent = createAgent(connection, {
     threadId: crypto.randomUUID(),
-    ...(connection.agentId !== undefined ? { agentId: connection.agentId } : {}),
     fetch: async (url, requestInit) => {
       const response = await fetchWithLocalAbort(url, requestInit)
       captured.status = response.status
@@ -72,46 +74,6 @@ export async function testAgentConnection(
   }
 
   return classify(captured)
-}
-
-// jsdom's AbortSignal is not undici's AbortSignal, so passing it through to fetch throws.
-// Listen for abort ourselves and call fetch without that signal.
-export function fetchWithLocalAbort(url: string, requestInit: RequestInit): Promise<Response> {
-  const { signal, ...rest } = requestInit
-  if (signal?.aborted === true) {
-    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
-  }
-  const pending = fetch(url, rest)
-  if (signal === undefined || signal === null) {
-    return pending
-  }
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      reject(new DOMException('The operation was aborted.', 'AbortError'))
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-    pending.then(
-      (response) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(response)
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(error instanceof Error ? error : new Error('The connection test failed.'))
-      },
-    )
-  })
-}
-
-function headersToRecord(headers: Connection['headers']): Record<string, string> {
-  const record: Record<string, string> = {}
-  if (headers === undefined) {
-    return record
-  }
-  for (const header of headers) {
-    record[header.key] = header.value
-  }
-  return record
 }
 
 function classify(captured: Capture): string {

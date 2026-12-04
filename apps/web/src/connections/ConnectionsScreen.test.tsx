@@ -2,7 +2,7 @@ import { ConnectionSchema } from '@agentic-ui/shared'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ConnectionsScreen } from './ConnectionsScreen'
 import { CONNECTION_STORAGE_KEY, createConnectionStore } from './connectionStore'
@@ -216,6 +216,31 @@ describe('ConnectionsScreen', () => {
     render(<ConnectionsScreen defaultAgentUrl="not-a-url" />)
     expect(screen.getByText('No connections yet.')).toBeInTheDocument()
     expect(localStorage.getItem(CONNECTION_STORAGE_KEY)).toBeNull()
+  })
+
+  it('reports the active connection and an empty list', () => {
+    const onActiveChange = vi.fn()
+    const empty = render(
+      <ConnectionsScreen
+        store={createConnectionStore(memoryStorage())}
+        onActiveChange={onActiveChange}
+      />,
+    )
+    expect(onActiveChange).toHaveBeenCalledWith(null)
+    empty.unmount()
+
+    const store = createConnectionStore(memoryStorage())
+    store.save(
+      ConnectionSchema.parse({
+        id: 'conn-1',
+        name: 'Local',
+        type: 'agui-direct',
+        url: agentUrl,
+      }),
+    )
+    const onActive = vi.fn()
+    render(<ConnectionsScreen store={store} onActiveChange={onActive} />)
+    expect(onActive).toHaveBeenCalledWith(expect.objectContaining({ id: 'conn-1', method: 'POST' }))
   })
 
   it('does not replace connections that are already stored', () => {
