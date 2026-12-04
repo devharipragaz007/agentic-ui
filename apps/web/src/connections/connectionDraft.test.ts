@@ -6,6 +6,7 @@ const draft: ConnectionDraft = {
   name: 'Local',
   type: 'agui-direct',
   url: 'http://localhost:8787/agent',
+  method: 'POST',
   agentId: '',
   headers: [],
 }
@@ -20,6 +21,7 @@ describe('connectionFromDraft', () => {
         name: 'Local',
         type: 'agui-direct',
         url: 'http://localhost:8787/agent',
+        method: 'POST',
       })
       expect(result.connection).not.toHaveProperty('agentId')
       expect(result.connection).not.toHaveProperty('headers')
@@ -65,6 +67,14 @@ describe('connectionFromDraft', () => {
       ],
     })
     expect(duplicate).toEqual({ ok: false, errors: { headers: 'Header names must be unique' } })
+  })
+
+  it('reports a method error', () => {
+    const result = connectionFromDraft('conn-1', {
+      ...draft,
+      method: 'OPTIONS' as ConnectionDraft['method'],
+    })
+    expect(result).toEqual({ ok: false, errors: { method: 'Choose a request method' } })
   })
 
   it('returns no field error when the id itself is invalid', () => {

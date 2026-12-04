@@ -1,10 +1,16 @@
-import { ConnectionSchema, type Connection, type ConnectionType } from '@agentic-ui/shared'
+import {
+  ConnectionSchema,
+  type Connection,
+  type ConnectionMethod,
+  type ConnectionType,
+} from '@agentic-ui/shared'
 import type { z } from 'zod'
 
 export type ConnectionDraft = {
   name: string
   type: ConnectionType
   url: string
+  method: ConnectionMethod
   agentId: string
   headers: { key: string; value: string }[]
 }
@@ -12,6 +18,7 @@ export type ConnectionDraft = {
 export type ConnectionFieldErrors = {
   name?: string
   url?: string
+  method?: string
   headers?: string
 }
 
@@ -25,6 +32,7 @@ export function connectionFromDraft(
     name: draft.name,
     type: draft.type,
     url: draft.url,
+    method: draft.method,
     ...(agentId.length > 0 ? { agentId } : {}),
     ...(draft.headers.length > 0 ? { headers: draft.headers } : {}),
   }
@@ -43,6 +51,8 @@ function toFieldErrors(error: z.ZodError): ConnectionFieldErrors {
       errors.name = issue.message
     } else if (key === 'url') {
       errors.url = issue.message
+    } else if (key === 'method') {
+      errors.method = issue.message
     } else if (key === 'headers') {
       errors.headers = issue.message
     }

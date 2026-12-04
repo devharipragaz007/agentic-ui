@@ -1,7 +1,7 @@
 import { ConnectionSchema, type Connection } from '@agentic-ui/shared'
 import { http, HttpResponse, delay } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
   CONNECTION_TEST_CONNECTED,
@@ -76,6 +76,42 @@ describe('testAgentConnection', () => {
     expect(parsed).toMatchObject({
       messages: [{ role: 'user', content: 'ping' }],
     })
+  })
+
+  it('calls the method saved on the connection', async () => {
+    let method = ''
+    let body = ''
+    server.use(
+      http.put(url, async ({ request }) => {
+        method = request.method
+        body = await request.text()
+        return new HttpResponse(sse([runStarted, runFinished]), {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }),
+    )
+    const message = await testAgentConnection(connection({ method: 'PUT' }))
+    const parsed: unknown = JSON.parse(body)
+    expect(message).toBe('Connected')
+    expect(method).toBe('PUT')
+    expect(parsed).toMatchObject({ messages: [{ role: 'user', content: 'ping' }] })
+  })
+
+  it('calls GET without a request body', async () => {
+    let method = ''
+    server.use(
+      http.get(url, ({ request }) => {
+        method = request.method
+        return new HttpResponse(sse([runStarted, runFinished]), {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }),
+    )
+    const message = await testAgentConnection(connection({ method: 'GET' }))
+    expect(message).toBe('Connected')
+    expect(method).toBe('GET')
   })
 
   it('forwards headers and still connects when an agent id is set', async () => {
@@ -209,6 +245,33 @@ describe('testAgentConnection', () => {
     } finally {
       globalThis.fetch = original
     }
+  })
+
+  it('cancels an open body when the signal aborts after the response', async () => {
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('hello'))
+      },
+    })
+    server.use(http.post(url, () => new HttpResponse(stream)))
+    const controller = new AbortController()
+    const response = await fetchWithLocalAbort(url, { method: 'POST', signal: controller.signal })
+    const body = response.body
+    if (body === null) {
+      throw new Error('expected a body')
+    }
+    const cancel = vi.spyOn(body, 'cancel')
+    controller.abort()
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('ignores abort after a response that has no body', async () => {
+    server.use(http.post(url, () => new HttpResponse(null, { status: 204 })))
+    const controller = new AbortController()
+    const response = await fetchWithLocalAbort(url, { method: 'POST', signal: controller.signal })
+    controller.abort()
+    expect(response.body).toBeNull()
   })
 
   it('rejects before fetching when the signal is already aborted', async () => {

@@ -1,5 +1,5 @@
 import type { Connection } from '@agentic-ui/shared'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { ConnectionForm } from './ConnectionForm'
 import {
@@ -17,14 +17,23 @@ type ConnectionsScreenProps = {
   store?: ConnectionStore | undefined
   defaultAgentUrl?: string | undefined
   testConnection?: ((connection: Connection) => Promise<string>) | undefined
+  onActiveChange?: ((connection: Connection | null) => void) | undefined
 }
 
 export function ConnectionsScreen({
   store = createConnectionStore(localStorage),
   defaultAgentUrl,
   testConnection = testAgentConnection,
+  onActiveChange,
 }: ConnectionsScreenProps) {
   const [state, setState] = useState<ConnectionState>(() => store.seedDefault(defaultAgentUrl))
+  useEffect(() => {
+    if (onActiveChange === undefined) {
+      return
+    }
+    const active = state.connections.find((item) => item.id === state.activeId) ?? null
+    onActiveChange(active)
+  }, [onActiveChange, state])
   const [mode, setMode] = useState<FormMode>({ kind: 'closed' })
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [tests, setTests] = useState<Record<string, TestStatus>>({})
@@ -64,6 +73,7 @@ export function ConnectionsScreen({
                   <strong>{connection.name}</strong>
                   {active ? <span className="active-flag">Active</span> : null}
                   <span>{connection.type === 'agui-direct' ? 'Direct' : 'Bridge'}</span>
+                  <span>{connection.method}</span>
                   <span className="connection-url">{connection.url}</span>
                 </div>
                 <div className="connection-actions">

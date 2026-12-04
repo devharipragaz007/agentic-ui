@@ -1,10 +1,19 @@
-import type { Connection, ConnectionType } from '@agentic-ui/shared'
+import {
+  CONNECTION_METHODS,
+  type Connection,
+  type ConnectionMethod,
+  type ConnectionType,
+} from '@agentic-ui/shared'
 import { useState, type SubmitEvent } from 'react'
 
 import { connectionFromDraft, type ConnectionFieldErrors } from './connectionDraft'
 
 const SECRET_WARNING =
   'Headers are for development tokens only. Real API keys belong in the bridge.'
+
+function isConnectionMethod(value: string): value is ConnectionMethod {
+  return CONNECTION_METHODS.some((method) => method === value)
+}
 
 type ConnectionFormProps = {
   initial?: Connection | undefined
@@ -15,6 +24,9 @@ type ConnectionFormProps = {
 export function ConnectionForm({ initial, onSave, onCancel }: ConnectionFormProps) {
   const [name, setName] = useState(initial?.name ?? '')
   const [type, setType] = useState<ConnectionType>(initial?.type ?? 'agui-direct')
+  const [method, setMethod] = useState<ConnectionMethod>(
+    initial === undefined ? 'POST' : initial.method,
+  )
   const [url, setUrl] = useState(initial?.url ?? '')
   const [agentId, setAgentId] = useState(initial?.agentId ?? '')
   const [headers, setHeaders] = useState(initial?.headers ?? [])
@@ -26,6 +38,7 @@ export function ConnectionForm({ initial, onSave, onCancel }: ConnectionFormProp
       name,
       type,
       url,
+      method,
       agentId,
       headers,
     })
@@ -87,6 +100,26 @@ export function ConnectionForm({ initial, onSave, onCancel }: ConnectionFormProp
         >
           <option value="agui-direct">Direct (AG-UI)</option>
           <option value="bridge">Bridge</option>
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor="connection-method">Method</label>
+        <select
+          id="connection-method"
+          value={method}
+          onChange={(event) => {
+            const value = event.target.value
+            if (isConnectionMethod(value)) {
+              setMethod(value)
+            }
+          }}
+        >
+          {CONNECTION_METHODS.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
         </select>
       </div>
 
